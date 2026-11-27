@@ -61,7 +61,10 @@ export function RegistrarCobroModalCxc({
       setError(null);
       setCobroOk(null);
     }
-  }, [open, cuenta]);
+    // Solo al abrir o cambiar de cuenta: si dependiera del objeto `cuenta`, cada
+    // refresco de la pantalla de atrás reseteaba el formulario y el "Pago registrado".
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, cuenta?.id]);
 
   // Entidades bancarias (mismo origen que Caja) para Transferencia/Tarjeta.
   useEffect(() => {
@@ -109,6 +112,12 @@ export function RegistrarCobroModalCxc({
       });
       const body = await res.json();
       if (!res.ok || body?.success === false) {
+        if (/ya est[aá] pagada/i.test(String(body?.error ?? ""))) {
+          await onExito();
+          onClose();
+          if (typeof window !== "undefined") window.alert("Ya estaba cobrada.");
+          return;
+        }
         setError(body?.error ?? "No se pudo registrar el pago.");
         return;
       }
