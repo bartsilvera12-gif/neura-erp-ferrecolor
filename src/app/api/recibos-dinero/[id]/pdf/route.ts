@@ -41,6 +41,56 @@ export async function GET(request: NextRequest, ctxParams: { params: Promise<{ i
   const moneda = String(r.moneda ?? "PYG");
   const metodo = METODO_LBL[String(r.metodo_pago ?? "")] ?? (r.metodo_pago ?? "—");
 
+  // Facturas legales asociadas (venta del recibo y/o cuenta por cobrar) + referencia interna de venta.
+  const ventaIds = new Set<string>();
+  if (r.venta_id) ventaIds.add(String(r.venta_id));
+  if (r.cuenta_por_cobrar_id) {
+    const cq = await ctx.supabase
+      .from("cuentas_por_cobrar")
+      .select("venta_id")
+      .eq("empresa_id", ctx.auth.empresa_id)
+      .eq("id", String(r.cuenta_por_cobrar_id))
+      .maybeSingle();
+    const vid = (cq.data as { venta_id?: string | null } | null)?.venta_id;
+    if (vid) ventaIds.add(vid);
+  }
+  const facturasLegales: string[] = [];
+  const ventasInternas: string[] = [];
+  if (ventaIds.size > 0) {
+    const vq = await ctx.supabase
+      .from("ventas")
+      .select("id, numero_control, factura_id")
+      .eq("empresa_id", ctx.auth.empresa_id)
+      .in("id", Array.from(ventaIds));
+    const ventas = (vq.data ?? []) as unknown as { id: string; numero_control: string | null; factura_id: string | null }[];
+    for (const v of ventas) if (v.numero_control) ventasInternas.push(v.numero_control);
+    const facIds = new Set<string>(ventas.map((v) => v.factura_id).filter((x): x is string => !!x));
+    const oq = await ctx.supabase
+      .from("facturas")
+      .select("id")
+      .eq("empresa_id", ctx.auth.empresa_id)
+      .in("origen_venta_id", Array.from(ventaIds));
+    for (const f of (oq.data ?? []) as unknown as { id: string }[]) facIds.add(f.id);
+    if (facIds.size > 0) {
+      const ids = Array.from(facIds);
+      const fq = await ctx.supabase.from("facturas").select("id, numero_factura").eq("empresa_id", ctx.auth.empresa_id).in("id", ids);
+      const eq = await ctx.supabase
+        .from("factura_electronica")
+        .select("factura_id, cdc")
+        .eq("empresa_id", ctx.auth.empresa_id)
+        .in("factura_id", ids);
+      const cdcPorFactura = new Map<string, string>();
+      for (const e of (eq.data ?? []) as unknown as { factura_id: string; cdc: string | null }[]) {
+        if (e.cdc) cdcPorFactura.set(e.factura_id, e.cdc);
+      }
+      for (const f of (fq.data ?? []) as unknown as { id: string; numero_factura: string }[]) {
+        const cdc = (cdcPorFactura.get(f.id) ?? "").replace(/\D/g, "");
+        const legal = cdc.length >= 24 ? `${cdc.slice(11, 14)}-${cdc.slice(14, 17)}-${cdc.slice(17, 24)}` : f.numero_factura;
+        if (legal && !facturasLegales.includes(legal)) facturasLegales.push(legal);
+      }
+    }
+  }
+
   const html = `<!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(r.numero_recibo)} — Recibo de dinero</title>
@@ -96,6 +146,8 @@ export async function GET(request: NextRequest, ctxParams: { params: Promise<{ i
 
   <div class="det">
     ${r.concepto ? `<div><b>Concepto:</b> ${esc(r.concepto)}</div>` : ""}
+    ${facturasLegales.length ? `<div><b>${facturasLegales.length > 1 ? "Facturas" : "Factura"}:</b> ${esc(facturasLegales.join(", "))}</div>` : ""}
+    ${ventasInternas.length ? `<div><b>Ref. interna de venta:</b> ${esc(ventasInternas.join(", "))}</div>` : ""}
     <div><b>Método de pago:</b> ${esc(metodo)}</div>
     ${r.referencia ? `<div><b>Referencia:</b> ${esc(r.referencia)}</div>` : ""}
     ${r.observaciones ? `<div><b>Observaciones:</b> ${esc(r.observaciones)}</div>` : ""}
