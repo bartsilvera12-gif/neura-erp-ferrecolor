@@ -124,9 +124,10 @@ export default function TransferenciaDetallePage() {
       const inicial: Record<string, Asignacion> = {};
       for (const it of t.items ?? []) {
         const m = s[it.id];
-        inicial[it.id] = m
-          ? { modo: "existente", producto_id: m.producto_id, sku: m.sku ?? "", nombre: m.nombre }
-          : { modo: "crear", producto_id: "", sku: it.sku_origen ?? "", nombre: it.nombre_origen };
+        // El código coincidente es solo una pista: nunca se vincula solo.
+        // Si ya lo usa otro producto, se deja el código vacío para que se
+        // elija el existente a mano o se cargue uno nuevo.
+        inicial[it.id] = { modo: "crear", producto_id: "", sku: m ? "" : (it.sku_origen ?? ""), nombre: it.nombre_origen };
       }
       setAsig(inicial);
     } catch (e) {
@@ -284,6 +285,11 @@ export default function TransferenciaDetallePage() {
                             </button>
                           ))}
                         </div>
+                        {s && (
+                          <p className="text-[11px] text-amber-700">
+                            El código {it.sku_origen} ya lo usa «{s.nombre}» en esta empresa (puede ser otro producto). Elegilo con «Usar existente» solo si es el mismo.
+                          </p>
+                        )}
                         {a?.modo === "existente" ? (
                           <BuscadorExistente
                             seleccionado={a.producto_id ? { nombre: a.nombre, sku: a.sku } : null}

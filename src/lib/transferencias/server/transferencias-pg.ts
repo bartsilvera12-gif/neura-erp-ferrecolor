@@ -441,14 +441,18 @@ export async function recibirTransferencia(
         if (!sku || !nombre) {
           throw new TransferenciaError(`Elegí un producto existente o cargá código y nombre para "${item.nombre_origen}".`);
         }
-        // Si ya existe uno con ese codigo se usa ese: crear un duplicado dejaria
-        // el stock partido en dos productos distintos.
+        // El codigo interno NO identifica un producto entre empresas: si ya lo
+        // usa otro producto, no se lo toca; quien recibe debe elegirlo a mano
+        // ("Usar existente") o cargar otro codigo.
         const dup = await client.query(
-          `SELECT id::text FROM ${tProd} WHERE empresa_id = $1::uuid AND UPPER(TRIM(sku)) = UPPER($2) LIMIT 1`,
+          `SELECT nombre FROM ${tProd} WHERE empresa_id = $1::uuid AND UPPER(TRIM(sku)) = UPPER($2) LIMIT 1`,
           [input.empresaDestinoId, sku]
         );
         if (dup.rows.length > 0) {
-          productoDestinoId = String(dup.rows[0].id);
+          throw new TransferenciaError(
+            `El código "${sku}" ya lo usa el producto "${dup.rows[0].nombre}" en esta empresa. Si es el mismo, elegilo con "Usar existente"; si no, cargá otro código para "${item.nombre_origen}".`,
+            409
+          );
         } else {
           const ins = await client.query(
             `INSERT INTO ${tProd}
