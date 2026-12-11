@@ -551,6 +551,28 @@ export function FacturaElectronicaPanel({
     }
   };
 
+  /**
+   * Botón principal: genera y firma, y abre la factura para imprimir. La
+   * ventana se abre en el clic (si no, el navegador la bloquea) y se le pone
+   * el KuDE cuando la firma termina. El envío a la SET va al final del día.
+   */
+  const generarEImprimir = async () => {
+    const w = window.open("about:blank", "_blank");
+    if (w) w.opener = null;
+    const st = await prepararParaImprimir();
+    const url = `/api/facturas/${facturaId}/sifen/kude`;
+    if (st === "firmado") {
+      if (w && !w.closed) w.location.href = url;
+      else window.open(url, "_blank", "noopener");
+    } else {
+      try {
+        w?.close();
+      } catch {
+        /* nada */
+      }
+    }
+  };
+
   const fe = resumen?.factura_electronica ?? null;
   const estado = fe?.estado_sifen ?? null;
 
@@ -679,14 +701,24 @@ export function FacturaElectronicaPanel({
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => void ejecutarGenerarYEnviar()}
-                    className="inline-flex items-center justify-center px-5 py-2.5 rounded-lg bg-slate-900 text-white text-sm font-semibold shadow-sm disabled:opacity-45 disabled:cursor-not-allowed hover:bg-slate-800"
+                    onClick={() =>
+                      void (stStr === "firmado" || stStr === "error_envio"
+                        ? ejecutarGenerarYEnviar()
+                        : generarEImprimir())
+                    }
+                    className={
+                      stStr === "firmado"
+                        ? "text-sm font-medium text-slate-600 hover:text-slate-900 underline-offset-2 hover:underline disabled:opacity-40"
+                        : "inline-flex items-center justify-center px-5 py-2.5 rounded-lg bg-slate-900 text-white text-sm font-semibold shadow-sm disabled:opacity-45 disabled:cursor-not-allowed hover:bg-slate-800"
+                    }
                   >
                     {action === "pipeline"
                       ? "Procesando…"
                       : stStr === "firmado" || (stStr === "error_envio" && fe?.xml_firmado_path?.trim())
-                        ? "Enviar a SET"
-                        : "Generar y enviar"}
+                        ? stStr === "firmado"
+                          ? "Enviar ahora a la SET"
+                          : "Enviar a SET"
+                        : "Generar e imprimir"}
                   </button>
                 ) : null}
                 {!primaryConsultarLote && puedeConsultarLote && stStr !== "enviado" && stStr !== "en_proceso" ? (
