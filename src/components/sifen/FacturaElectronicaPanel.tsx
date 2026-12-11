@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchWithSupabaseSession } from "@/lib/api/fetch-with-supabase-session";
 import type {
   FacturaElectronicaDTO,
@@ -508,8 +508,74 @@ export function FacturaElectronicaPanel({
     }
   };
 
+  /**
+   * Al cobrar en caja: borrador → XML → firma, sin enviar. Con eso la factura
+   * ya tiene CDC y QR y se imprime al toque; el envío a la SET lo hace el
+   * servidor al final del día (ver lib/sifen/envio-diario.ts).
+   */
+  const prepararParaImprimir = async (): Promise<string> => {
+    setFlash(null);
+    setAction("pipeline");
+    const post = async (path: string) => {
+      const res = await fetchWithSupabaseSession(path, { method: "POST" });
+      if (!res.ok) {
+        setFlash({ kind: "err", text: await readApiError(res) });
+        return false;
+      }
+      return true;
+    };
+    try {
+      let cur = await refresh();
+      if (!cur?.sifen_config_activa) return "";
+      if (!cur.factura_electronica) {
+        if (!(await post(`/api/facturas/${facturaId}/sifen/borrador`))) return "";
+        cur = (await refresh()) ?? cur;
+      }
+      let st = String(cur.factura_electronica?.estado_sifen ?? "");
+      if (st === "borrador") {
+        if (!(await post(`/api/facturas/${facturaId}/sifen/xml`))) return st;
+        cur = (await refresh()) ?? cur;
+        st = String(cur.factura_electronica?.estado_sifen ?? "");
+      }
+      if (st === "generado") {
+        if (!(await post(`/api/facturas/${facturaId}/sifen/firmar`))) return st;
+        cur = (await refresh()) ?? cur;
+        st = String(cur.factura_electronica?.estado_sifen ?? "");
+      }
+      return st;
+    } catch (e) {
+      setFlash({ kind: "err", text: e instanceof Error ? e.message : "Error de red" });
+      return "";
+    } finally {
+      setAction(null);
+    }
+  };
+
   const fe = resumen?.factura_electronica ?? null;
   const estado = fe?.estado_sifen ?? null;
+
+  // Llegada desde la caja (?auto=1): firmar y abrir el KuDE para imprimir.
+  // Un solo intento por montaje; si el navegador bloquea la ventana, queda el
+  // botón «Imprimir factura».
+  const autoFlag = searchParams?.get("auto") === "1";
+  const autoHechoRef = useRef(false);
+  useEffect(() => {
+    if (!autoFlag || autoHechoRef.current || loadingResumen || !resumen?.sifen_config_activa) return;
+    const st = String(resumen.factura_electronica?.estado_sifen ?? "");
+    if (st && !["borrador", "generado", "firmado"].includes(st)) return;
+    autoHechoRef.current = true;
+    void (async () => {
+      const final = st === "firmado" ? st : await prepararParaImprimir();
+      if (final === "firmado") {
+        try {
+          window.open(`/api/facturas/${facturaId}/sifen/kude`, "_blank", "noopener");
+        } catch {
+          /* popup bloqueado — queda el botón */
+        }
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoFlag, loadingResumen, resumen?.sifen_config_activa, resumen?.factura_electronica?.estado_sifen]);
 
   const puedeBorrador = Boolean(resumen?.sifen_config_activa) && !fe;
   const puedeGenerarXml =
@@ -573,6 +639,20 @@ export function FacturaElectronicaPanel({
                   {decodeXmlNumericEntities(flash.text)}
                 </div>
               )}
+
+              {stStr === "firmado" ? (
+                <div className="rounded-lg text-sm px-3 py-2 bg-emerald-50 border border-emerald-200 text-emerald-900 flex flex-wrap items-center gap-3">
+                  <span>Factura firmada. Se envía a la SET automáticamente a la noche.</span>
+                  <a
+                    href={`/api/facturas/${facturaId}/sifen/kude`}
+                    target="_blank"
+                    rel="noopener"
+                    className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-emerald-700 text-white hover:bg-emerald-800"
+                  >
+                    Imprimir factura
+                  </a>
+                </div>
+              ) : null}
 
               <div className="flex flex-wrap items-center gap-3">
                 {stStr === "rechazado" && puedeGenerarXml ? (
