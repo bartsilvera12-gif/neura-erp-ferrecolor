@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Loader2, Download, ChevronDown, ChevronUp } from "lucide-react";
+import { Loader2, Download, Printer, ChevronDown, ChevronUp } from "lucide-react";
 import { fetchWithSupabaseSession } from "@/lib/api/fetch-with-supabase-session";
 import { RegistrarCobroModalCxc, type CxcRef } from "@/components/cobros/RegistrarCobroModalCxc";
 
@@ -61,6 +61,7 @@ export function EstadoCuentaClienteBlock({
   const [abierto, setAbierto] = useState(true);
   const [cobrando, setCobrando] = useState<CxcRef | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [sel, setSel] = useState<Set<string>>(new Set());
 
   const cargar = useCallback(async () => {
     if (!clienteId) return;
@@ -106,6 +107,9 @@ export function EstadoCuentaClienteBlock({
   }, [movs]);
 
   const sinCuentas = !loading && movs.length === 0;
+  const seleccionables = movs.filter((x) => x.estado === "pendiente" || x.estado === "parcial");
+  const selActivos = seleccionables.filter((x) => sel.has(x.id));
+  const todasSel = seleccionables.length > 0 && selActivos.length === seleccionables.length;
 
   return (
     <section className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
@@ -128,14 +132,28 @@ export function EstadoCuentaClienteBlock({
             <span className="rounded-full bg-red-50 px-2 py-0.5 text-[10px] font-semibold text-red-700 ring-1 ring-red-200/80">{m.vencidas} venc.</span>
           ) : null}
         </button>
-        <a
-          href={`/api/clientes/${clienteId}/estado-cuenta/pdf?auto=1`}
-          target="_blank"
-          rel="noopener"
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-        >
-          <Download className="h-3.5 w-3.5" /> Descargar
-        </a>
+        <div className="flex items-center gap-2">
+          {selActivos.length > 0 ? (
+            <a
+              href={`/api/clientes/${clienteId}/estado-cuenta/detalle?auto=1&ids=${encodeURIComponent(selActivos.map((x) => x.id).join(","))}`}
+              target="_blank"
+              rel="noopener"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#4FAEB2] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#3F8E91]"
+            >
+              <Printer className="h-3.5 w-3.5" /> Imprimir detalle ({selActivos.length})
+            </a>
+          ) : (
+            <span className="hidden text-[11px] text-slate-400 md:inline">Seleccioná ventas pendientes para imprimir el detalle</span>
+          )}
+          <a
+            href={`/api/clientes/${clienteId}/estado-cuenta/pdf?auto=1`}
+            target="_blank"
+            rel="noopener"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+          >
+            <Download className="h-3.5 w-3.5" /> Descargar
+          </a>
+        </div>
       </div>
 
       {!abierto ? null : (
@@ -161,7 +179,15 @@ export function EstadoCuentaClienteBlock({
               <table className="w-full min-w-[900px] text-left text-sm">
                 <thead className="bg-slate-50 text-xs uppercase tracking-wide text-gray-500">
                   <tr>
-                    <th className="py-2.5 px-3 font-medium sm:px-4">Tipo</th>
+                    <th className="py-2.5 px-3 font-medium w-8 sm:px-4">
+                      <input
+                        type="checkbox"
+                        aria-label="Seleccionar todas"
+                        checked={todasSel}
+                        onChange={(e) => setSel(e.target.checked ? new Set(seleccionables.map((x) => x.id)) : new Set())}
+                      />
+                    </th>
+                    <th className="py-2.5 px-3 font-medium">Tipo</th>
                     <th className="py-2.5 px-3 font-medium">Venta</th>
                     <th className="py-2.5 px-3 font-medium">F. emisión</th>
                     <th className="py-2.5 px-3 font-medium">F. vencimiento</th>
@@ -180,6 +206,16 @@ export function EstadoCuentaClienteBlock({
                     return (
                       <tr key={x.id} className="hover:bg-slate-50">
                         <td className="py-2.5 px-3 sm:px-4">
+                          {x.estado === "pendiente" || x.estado === "parcial" ? (
+                            <input
+                              type="checkbox"
+                              aria-label={`Seleccionar venta ${x.numero_venta ?? ""}`}
+                              checked={sel.has(x.id)}
+                              onChange={() => setSel((prev) => { const n = new Set(prev); if (n.has(x.id)) n.delete(x.id); else n.add(x.id); return n; })}
+                            />
+                          ) : null}
+                        </td>
+                        <td className="py-2.5 px-3">
                           <span className="inline-flex items-center gap-1.5 text-xs text-slate-600"><span className="h-1.5 w-1.5 rounded-full bg-[#4FAEB2]" /> Crédito</span>
                         </td>
                         <td className="py-2.5 px-3 font-mono font-medium text-gray-800">{x.numero_venta ?? "—"}</td>
@@ -212,7 +248,7 @@ export function EstadoCuentaClienteBlock({
                 </tbody>
                 <tfoot>
                   <tr className="border-t-2 border-slate-200 bg-slate-50/90">
-                    <td colSpan={4} className="px-3 py-2.5 text-xs text-slate-500 sm:px-4">
+                    <td colSpan={5} className="px-3 py-2.5 text-xs text-slate-500 sm:px-4">
                       <span className="font-semibold text-slate-700">{m.cuentas}</span> cuenta{m.cuentas === 1 ? "" : "s"}
                     </td>
                     <td className="px-3 py-2.5 text-right">
