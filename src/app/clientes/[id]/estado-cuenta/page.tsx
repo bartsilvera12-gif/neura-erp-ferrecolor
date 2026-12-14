@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, Loader2, Banknote, Download } from "lucide-react";
+import { ArrowLeft, Loader2, Banknote, Download, Printer } from "lucide-react";
 import { fetchWithSupabaseSession } from "@/lib/api/fetch-with-supabase-session";
 import { generarYAbrirRecibo } from "@/lib/recibos/client";
 import { RegistrarCobroModalCxc } from "@/components/cobros/RegistrarCobroModalCxc";
@@ -57,6 +57,8 @@ export default function EstadoCuentaPage() {
 
   const [cobrando, setCobrando] = useState<Mov | null>(null);
   const [reciboBusy, setReciboBusy] = useState<string | null>(null);
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const pendientes = movs.filter((m) => m.estado === "pendiente" || m.estado === "parcial");
 
   const cargar = useCallback(async () => {
     setLoading(true);
@@ -149,7 +151,21 @@ export default function EstadoCuentaPage() {
 
       {/* Movimientos (créditos) */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-        <div className="border-b border-slate-100 px-4 py-3"><h2 className="text-sm font-semibold text-gray-700">Cuentas a crédito</h2></div>
+        <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+          <h2 className="text-sm font-semibold text-gray-700">Cuentas a crédito</h2>
+          {sel.size > 0 ? (
+            <a
+              href={`/api/clientes/${id}/estado-cuenta/detalle?auto=1&ids=${encodeURIComponent(Array.from(sel).join(","))}`}
+              target="_blank"
+              rel="noopener"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#4FAEB2] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#3F8E91]"
+            >
+              <Printer className="h-4 w-4" /> Imprimir detalle ({sel.size})
+            </a>
+          ) : (
+            <span className="text-xs text-gray-400">Seleccioná ventas pendientes para imprimir el detalle</span>
+          )}
+        </div>
         {movs.length === 0 ? (
           <div className="p-6 text-center text-sm text-gray-500">Este cliente no tiene ventas a crédito.</div>
         ) : (
@@ -157,6 +173,14 @@ export default function EstadoCuentaPage() {
             <table className="w-full min-w-[760px] text-left text-sm">
               <thead className="bg-slate-50 text-xs uppercase text-gray-500">
                 <tr>
+                  <th className="py-2.5 px-4 font-medium w-8">
+                    <input
+                      type="checkbox"
+                      aria-label="Seleccionar todas"
+                      checked={pendientes.length > 0 && pendientes.every((m) => sel.has(m.id))}
+                      onChange={(e) => setSel(e.target.checked ? new Set(pendientes.map((m) => m.id)) : new Set())}
+                    />
+                  </th>
                   <th className="py-2.5 px-4 font-medium">Venta</th>
                   <th className="py-2.5 px-4 font-medium">Emisión</th>
                   <th className="py-2.5 px-4 font-medium">Vencimiento</th>
@@ -170,6 +194,16 @@ export default function EstadoCuentaPage() {
               <tbody className="divide-y divide-slate-100">
                 {movs.map((m) => (
                   <tr key={m.id}>
+                    <td className="py-2.5 px-4">
+                      {m.estado === "pendiente" || m.estado === "parcial" ? (
+                        <input
+                          type="checkbox"
+                          aria-label={`Seleccionar venta ${m.numero_venta ?? ""}`}
+                          checked={sel.has(m.id)}
+                          onChange={() => setSel((prev) => { const n = new Set(prev); if (n.has(m.id)) n.delete(m.id); else n.add(m.id); return n; })}
+                        />
+                      ) : null}
+                    </td>
                     <td className="py-2.5 px-4 font-mono font-medium text-gray-800">{m.numero_venta ?? "—"}</td>
                     <td className="py-2.5 px-4 text-gray-600">{fmtFecha(m.fecha_emision)}</td>
                     <td className={`py-2.5 px-4 ${m.vencida ? "font-semibold text-red-600" : "text-gray-600"}`}>{fmtFecha(m.fecha_vencimiento)}</td>
