@@ -84,10 +84,11 @@ type TabId = "informacion" | "estado_cuenta" | "suscripciones" | "marketing" | "
 const TABS: { id: TabId; label: string; showWhen?: (c: Cliente) => boolean }[] = [
   { id: "informacion",   label: "Información"      },
   { id: "estado_cuenta", label: "Estado de cuenta" },
-  { id: "suscripciones", label: "Suscripciones"    },
+  // Ferrecolor no usa suscripciones, proyectos ni actividad: se ocultan (el código queda).
+  { id: "suscripciones", label: "Suscripciones",    showWhen: () => false },
   { id: "marketing",     label: "Marketing",        showWhen: (c) => c.tipo_servicio_cliente === "marketing" },
-  { id: "proyectos",     label: "Proyectos"         },
-  { id: "actividad",     label: "Actividad"         },
+  { id: "proyectos",     label: "Proyectos",        showWhen: () => false },
+  { id: "actividad",     label: "Actividad",        showWhen: () => false },
   { id: "notas",         label: "Notas"             },
 ];
 
@@ -970,12 +971,12 @@ export default function ClienteDetailPage() {
 
       {/* ── Panel resumen ─────────────────────────────────────────────────── */}
       <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-        <div className="bg-gradient-to-r from-[#0EA5E9] to-[#0284C7] px-6 py-5">
+        <div className="bg-[#18181B] border-b-[3px] border-[#4FAEB2] px-6 py-5">
           <div className="flex items-start justify-between gap-4">
             <div className="flex items-center gap-4">
               {/* Avatar */}
               <div className={`w-14 h-14 rounded-xl flex items-center justify-center text-xl font-bold text-white shrink-0 ${
-                cliente.tipo_cliente === "empresa" ? "bg-blue-500/80" : "bg-violet-500/80"
+                cliente.tipo_cliente === "empresa" ? "bg-[#4FAEB2]" : "bg-[#3F8E91]"
               }`}>
                 {nombre.slice(0, 2).toUpperCase()}
               </div>
@@ -1049,29 +1050,11 @@ export default function ClienteDetailPage() {
             <button
               type="button"
               onClick={() => {
-                setFormSusc({
-                  plan_id: "",
-                  precio: "",
-                  fecha_inicio: new Date().toISOString().slice(0, 10),
-                  duracion_meses: "12",
-                  dia_facturacion: "1",
-                  dia_vencimiento: "10",
-                  generar_factura_este_mes: false,
-                });
-                setModalSuscripcion(true);
-              }}
-              className="text-xs font-medium bg-white/15 hover:bg-white/25 text-white border border-white/30 px-3 py-1.5 rounded-lg transition-colors"
-            >
-              Nueva suscripción
-            </button>
-            <button
-              type="button"
-              onClick={() => {
                 setFormFacturaContado({ monto: "", descripcion: "Venta al contado", iva_tipo: "iva_10" });
                 setErrorFacturaContado(null);
                 setModalFacturaContado(true);
               }}
-              className="text-xs font-medium bg-white/15 hover:bg-white/25 text-white border border-white/30 px-3 py-1.5 rounded-lg transition-colors"
+              className="text-xs font-medium bg-[#4FAEB2] hover:bg-[#3F8E91] text-white border border-[#4FAEB2] px-3 py-1.5 rounded-lg transition-colors"
             >
               Factura al contado
             </button>
